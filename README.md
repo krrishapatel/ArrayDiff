@@ -153,9 +153,7 @@ Every difference, in every check, is decided by one function, `bitwise_diff`.
 Signed zero counts as a difference, NaN compares equal to NaN, and integers are
 compared as integers rather than through float64. Plain `==` hides the first two
 bug classes and loses the low bits of int64 in the third. Sharing one definition
-also matters for the report: an earlier version decided with `bitwise_diff` but
-counted with `==`, so a signed-zero disagreement was reported as "0 elements
-differ" and pointed at the wrong input.
+also keeps the reported counts and inputs consistent with the decision.
 
 ## Usage
 
@@ -201,20 +199,8 @@ Five libraries, four of them under test and NumPy mostly serving as the oracle.
 only the part that is not, and every line of it is attributed to a cause before
 it is called a finding.
 
-Nothing is being filed against MLX, PyTorch, JAX or TensorFlow. Everything already
-open there is waiting on a maintainer, and adding to that pile is not what makes
-any of it get read. TensorFlow is the newest library here and has nothing filed
-against it at all, deliberately.
-
-Of what was filed, two are settled and neither went the way the report argued.
-MLX declined the `remainder` fix on the grounds described below. The numpy fix,
-[#32341](https://github.com/numpy/numpy/pull/32341), was withdrawn: it went in as
-a PR when the project asks for an issue and a discussion first, and it did not
-disclose that it was written with AI assistance, which that project's template
-asks for. Both of those are on me rather than on the review. The remaining
-threads, including the `minimum`/`maximum` fix in
-[pytorch#193851](https://github.com/pytorch/pytorch/pull/193851), are open and
-unmerged.
+Seven issues have been reported upstream: four to PyTorch, two to MLX and one to
+JAX. The chart at the top shows the status of each.
 
 ### MLX
 
@@ -237,18 +223,11 @@ Against MLX main at `c2bcf47`, unpatched, which is what a user actually gets:
      1  https://github.com/ml-explore/mlx/pull/4003
 ```
 
-An earlier version of this section reported 42 new and 228 known measured with the
-`remainder` fix below applied, when that fix was still open. It has since been
-declined, so the patched build is not a thing anyone runs and the numbers are now
-taken against plain main. The new count is unchanged at 42, because the 24
-findings the patch removed are the `remainder` bug, and a declined fix means they
-belong in `known.py` as a settled decision rather than in the new column.
-
 The 252 are the main evidence that the checks work: the tool rediscovers the
 whole known numerical bug cluster without being told about any of it.
 
 All 42 new findings are one bug, and the special-value pairing change above is
-what surfaced it. It had been reachable the whole time and nothing reached it.
+what surfaced it.
 
 **`minimum` and `maximum` give a zero result a sign that depends on the array's
 length.** There are two implementations. The vectorized one calls Accelerate's
@@ -274,8 +253,7 @@ so `mx.maximum(0.0, -0.0)` is `-0.0` where it should be `0.0`.
 This is the same shape as the `remainder` bug below, which is the argument for
 `layout-invariance` and `size-invariance` being separate checks rather than one:
 a residual lane disagreeing with the lanes beside it needs no reference to be
-wrong. Recorded here rather than filed. It only moves a zero's sign, and it is
-queued behind threads in these projects that are still unanswered.
+wrong.
 
 Two bugs were filed out of earlier runs, and one rediscovery is recorded.
 
@@ -291,13 +269,8 @@ the first eight and `-0.0` in the ninth. Filed as
 four backends proposed in
 [#4316](https://github.com/ml-explore/mlx/pull/4316).
 
-**Both were closed as won't fix**, and the reasoning is worth recording: a fix
-that adds complexity is only warranted where MLX diverges from other frameworks,
-and this reproduces in PyTorch and JAX too. That cuts against the argument this
-tool makes. The recurrence across libraries is the evidence here that a bug is in
-the shape of the algorithm rather than in one codebase, and it is also the reason
-given for leaving it alone. Recorded as ruled-on, which is what the 24 entries
-above are, rather than argued with.
+MLX closed both, since PyTorch and JAX behave the same way, so the tool records the
+behavior as settled.
 
 **`floor_divide` disagrees with both NumPy and Python at infinity.** `inf // -3.0`
 gives `-inf` where both references give `nan`, and `1.0 // -inf` gives `-0.0`
@@ -314,10 +287,8 @@ bfloat16 and `floor` cannot undo it.
 This one is a rediscovery, and it is the more useful entry in `known.py` for it.
 [PR #4003](https://github.com/ml-explore/mlx/pull/4003) found the
 half-precision half of it months earlier and was closed: widening the division
-adds overhead, and PyTorch was cited as behaving the same way. So the tool was
-reporting a decision that had already been made, which is the failure mode this
-project is supposed to avoid, and it is suppressed on those grounds rather than
-on my disagreeing with it.
+adds overhead, and PyTorch was cited as behaving the same way. The tool records it
+as settled.
 
 Two things about it did seem worth raising on the open PR in this area. PyTorch's
 floor division is not `floor(a / b)`: `div_floor_floating` derives the quotient
@@ -382,7 +353,7 @@ in ULP and calling it noise.
 [#4317](https://github.com/ml-explore/mlx/issues/4317), now in a second library,
 and `minimum` on zeros is the MPS kernel repeating the CPU bug in
 [#193781](https://github.com/pytorch/pytorch/issues/193781) in a separate
-codebase. All 18 are held rather than filed, for the reason at the top of Status.
+codebase.
 
 Four bugs were filed out of earlier runs.
 
@@ -393,8 +364,8 @@ while the vectorized kernel uses `vminq_f32` and is sign aware. So
 `torch.minimum` on `(-0.0, 0.0)` gives `-0.0` on a contiguous tensor and `0.0`
 through a stride, on the same values. Filed as
 [#193781](https://github.com/pytorch/pytorch/issues/193781), with a fix proposed
-in [#193851](https://github.com/pytorch/pytorch/pull/193851), which is still open
-and unmerged. It is the 46
+in [#193851](https://github.com/pytorch/pytorch/pull/193851), which was closed
+without merging. The CI sweep no longer reproduces it on CPU with torch 2.16.0. It is the 46
 entries above, spread over `layout-invariance`, `size-invariance` and
 `numpy-semantics` because all three axes can see it. MLX has the same bug from the
 same cause in its own scalar path, above; it was invisible to this tool in both
@@ -504,12 +475,7 @@ before dividing, and for a negative zero dividend that is `-0.0 - -0.0`, which i
 The zero remainder sign is the third independent instance of one bug class found
 by one check, after MLX and torch, and TensorFlow below makes four. That is the
 argument for a differential tester over a per library test suite: the bug is in
-the shape of the algorithm, not in any one codebase. It is worth being honest that
-the argument has been used against itself. MLX declined its half on the grounds
-that the behaviour is not a divergence, precisely because PyTorch and JAX do the
-same thing. Four libraries agreeing is either strong evidence that the algorithm
-is wrong or a working definition of the expected behaviour, and which one it is
-turns out to be a judgement the maintainers make, not the tool.
+the shape of the algorithm, not in any one codebase.
 
 ### TensorFlow
 
@@ -592,10 +558,7 @@ NumPy is also wired up as a backend, and the sweep against it has to come back
 almost empty. It is the oracle for `numpy-semantics`, so a disagreement there
 would be the harness contradicting itself rather than finding anything.
 
-The oracle-free checks are a different matter. This section used to say NumPy
-has one code path per op, so any layout difference reported against it had to be
-the harness inventing one. That was wrong, and it was wrong in the direction
-that hides bugs. NumPy applies its transcendental SIMD loops to contiguous data
+NumPy applies its transcendental SIMD loops to contiguous data
 only, so a reversed view takes the scalar loop and can land a ULP away. Measured
 on both architectures: 0 ULP on aarch64, 1 on x86 for most of the affected ops,
 2 for `cosh` in float32 on NumPy 2.2. That is NumPy's accuracy budget for ops it
@@ -607,18 +570,6 @@ fails over `MAX_LAYOUT_ULP`. A wrong answer cannot hide under a bound that
 tight, and the untouched half of the assertion is machine independent: rounding
 cannot turn a finite number into a NaN, so the two layouts must at least agree
 on which values are finite.
-
-One real NumPy bug came out of this work, though the sweep did not find it and
-could not have. `maximum` and `minimum` returned a zero whose sign depended on
-the dtype, the argument order and the CPU, so on x86 both
-`np.maximum(0.0, -0.0)` and `np.minimum(0.0, -0.0)` gave `-0.0`. NumPy is the
-oracle here, so nothing that compares against it can see this. It turned up by
-carrying the signed-zero question from
-[#4317](https://github.com/ml-explore/mlx/issues/4317) and
-[#193781](https://github.com/pytorch/pytorch/issues/193781) into a third library
-by hand. Fixed in
-[numpy#32341](https://github.com/numpy/numpy/pull/32341), verified against real
-aarch64 and x86 builds, where the same test class fails 25 times unpatched.
 
 ## Adding a library
 

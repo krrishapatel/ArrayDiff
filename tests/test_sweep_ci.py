@@ -79,17 +79,13 @@ def _known_refs(be):
             "https://github.com/pytorch/pytorch/issues/193755",
             "remainder gives a zero result the sign of the dividend",
         ),
-        (
-            "https://github.com/pytorch/pytorch/issues/193781",
-            "minimum/maximum give a zero result a layout-dependent sign",
-        ),
     ],
 )
 def test_named_torch_cpu_bugs_still_reproduce(ref, what):
     """The filed CPU bugs the README names have to still be observable. When one
     is fixed upstream its known.py entry stops matching and this turns red.
 
-    All four are torch-vs-itself or a categorical/sign disagreement, so they do
+    All three are torch-vs-itself or a categorical/sign disagreement, so they do
     not depend on the ISA or on a GPU being present.
     """
     torch = pytest.importorskip("torch")
