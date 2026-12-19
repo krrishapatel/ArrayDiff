@@ -6,6 +6,10 @@ Differential numerical testing for array libraries. It looks for places where an
 elementwise op returns the wrong answer, an inconsistent answer, or an answer
 that depends on something it should not depend on.
 
+![Upstream bug reports by library and status](docs/reports.png)
+
+The reports it led to, by status as of December 2026 (`docs/plot_reports.py`).
+
 ## Why the checks are shaped this way
 
 Most numerical test suites compare against NumPy with a loose tolerance. That
