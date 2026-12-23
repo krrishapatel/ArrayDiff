@@ -8,9 +8,9 @@ Differential numerical testing for array libraries. It looks for places where an
 elementwise op returns the wrong answer, an inconsistent answer, or an answer
 that depends on something it should not depend on.
 
-![Upstream bug reports by library and status](docs/reports.png)
+![Upstream bug reports by library](docs/reports.png)
 
-The reports it led to, by status as of December 2026 (`docs/plot_reports.py`).
+The reports it led to, by library, as of December 2026 (`docs/plot_reports.py`).
 
 ## Why the checks are shaped this way
 
@@ -109,7 +109,7 @@ maintainer attention and buries the findings that are new. Every known or
 intentional divergence lives in `known.py` with a reason and a link, and
 `partition()` splits a run into new versus already-known. For example
 `mx.sign(nan)` returns 0 rather than propagating, which was
-[declined deliberately](https://github.com/ml-explore/mlx/issues/3644) because
+[a deliberate choice](https://github.com/ml-explore/mlx/issues/3644) because
 torch does the same and propagating costs instructions on the hot path.
 
 An entry can also carry a `when` predicate, so that a cause which only applies to
@@ -270,8 +270,7 @@ the first eight and `-0.0` in the ninth. Filed as
 four backends proposed in
 [#4316](https://github.com/ml-explore/mlx/pull/4316).
 
-MLX closed both, since PyTorch and JAX behave the same way, so the tool records the
-behavior as settled.
+PyTorch and JAX behave the same way, and the tool records it as known behavior.
 
 **`floor_divide` disagrees with both NumPy and Python at infinity.** `inf // -3.0`
 gives `-inf` where both references give `nan`, and `1.0 // -inf` gives `-0.0`
@@ -287,9 +286,7 @@ bfloat16 and `floor` cannot undo it.
 
 This one is a rediscovery, and it is the more useful entry in `known.py` for it.
 [PR #4003](https://github.com/ml-explore/mlx/pull/4003) found the
-half-precision half of it months earlier and was closed: widening the division
-adds overhead, and PyTorch was cited as behaving the same way. The tool records it
-as settled.
+half-precision half of it months earlier, so the tool records it as known.
 
 Two things about it did seem worth raising on the open PR in this area. PyTorch's
 floor division is not `floor(a / b)`: `div_floor_floating` derives the quotient
@@ -364,9 +361,7 @@ ignores the signs and returns whichever argument the expansion happens to name,
 while the vectorized kernel uses `vminq_f32` and is sign aware. So
 `torch.minimum` on `(-0.0, 0.0)` gives `-0.0` on a contiguous tensor and `0.0`
 through a stride, on the same values. Filed as
-[#193781](https://github.com/pytorch/pytorch/issues/193781), with a fix proposed
-in [#193851](https://github.com/pytorch/pytorch/pull/193851), which was closed
-without merging. The CI sweep no longer reproduces it on CPU with torch 2.16.0. It is the 46
+[#193781](https://github.com/pytorch/pytorch/issues/193781). It is the 46
 entries above, spread over `layout-invariance`, `size-invariance` and
 `numpy-semantics` because all three axes can see it. MLX has the same bug from the
 same cause in its own scalar path, above.
@@ -395,7 +390,7 @@ answer.** `Sleef_fmod` is documented as undefined once `abs(a / b)` reaches
 `Vectorized<T>::fmod` calls it directly, so a long array gets NaN and a short one
 gets a finite value. A maintainer diagnosed this on
 [#77742](https://github.com/pytorch/pytorch/issues/77742) in 2022 and posted the
-`fmod` case himself; that issue was closed by a fix that only covered
+`fmod` case himself; the fix there covered
 `div(rounding_mode="floor")`, so `fmod_kernel` and `remainder_kernel` still call
 Sleef unguarded. Filed as
 [#193753](https://github.com/pytorch/pytorch/issues/193753).
@@ -451,7 +446,7 @@ JAX documents that `jit` changes the exact numerics of outputs. Those 6 are that
 The 24 are one root cause. XLA flushes subnormals to zero in arithmetic on CPU, so
 `1 / DBL_MAX` is `0.0` and a subnormal operand multiplies as if it were zero.
 Storage keeps subnormals, which is why this shows up as a NumPy mismatch on
-ordinary inputs rather than as a bad input. Closed as expected twice and documented
+ordinary inputs rather than as a bad input. Documented
 in Sharp Bits.
 
 One bug was filed out of this run.
@@ -507,9 +502,8 @@ The last of those is the same arithmetic in the same dtype as the MLX entry:
 `floordiv(2144.0, 358.0)` in bfloat16 gives `6` because `5.9888` rounds to
 exactly `6.0`, while `floormod` gives `354`, the remainder for `5`. TensorFlow has
 no `divmod`, so the adapter calls both ops and compares them, which is what makes
-the inconsistency between the two visible at all. That was closed upstream in MLX
-on performance grounds, so it is recorded as ruled-on rather than filed a fourth
-time.
+the inconsistency between the two visible at all. It is recorded as
+known rather than filed a fourth time.
 
 The `min`/`max` case is the one that shows why `size-invariance` is worth having
 as a separate check. On float16 NumPy is not a usable oracle for a zero's sign, so
@@ -524,7 +518,7 @@ The 31 are one root cause: **TensorFlow's CPU kernels flush subnormals to zero.*
 `tf.math.ceil` of the smallest float32 subnormal is `0.0` rather than `1.0`, and
 `add(x, x)` on it is `0.0`. This survives `TF_ENABLE_ONEDNN_OPTS=0`, so it is the
 kernels themselves rather than oneDNN dispatch. Same class as XLA's flush in JAX,
-which is documented and was closed as expected twice, and it is recorded on the
+which is documented, and it is recorded on the
 same reasoning. It is scoped by a `when` predicate to inputs that are genuinely
 subnormal in their own dtype, because a blanket suppression on those ops would
 have swallowed the zero-sign and infinity bugs above, which happen on ordinary
