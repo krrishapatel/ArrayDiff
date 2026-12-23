@@ -1,5 +1,7 @@
 # arraydiff
 
+**Finds math bugs in PyTorch.**
+
 [![CI](https://github.com/krrishapatel/ArrayDiff/actions/workflows/ci.yml/badge.svg)](https://github.com/krrishapatel/ArrayDiff/actions/workflows/ci.yml)
 
 Differential numerical testing for array libraries. It looks for places where an
@@ -62,12 +64,11 @@ That split is what makes the axis usable. Held to bit equality, torch reports on
 most of the op table; held to differences in kind, it reports 18 findings with
 five causes.
 
-**A binary op has to be tried against the combinations, not the values.** The
-second operand used to be a rotation of the first, which only ever produces the
-pairings that the rotation happens to make. With a shift of 3, `0.0` never lines
-up with `-0.0`, so no number of random draws could have found a `minimum` that
-returns the wrong zero. Every special value is now tried against every other,
-which is 225 pairs and costs nothing. That single change is what surfaced torch
+**A binary op has to be tried against the combinations, not the values.** Every
+special value is tried against every other, which is 225 pairs and costs nothing.
+Shifting one list against the other would miss pairs: with a shift of 3, `0.0`
+never lines up with `-0.0`, so a `minimum` that returns the wrong zero stays
+hidden however many random values are drawn. Trying every pair surfaced torch
 [#193781](https://github.com/pytorch/pytorch/issues/193781) and the 42 MLX
 findings below, both of which had been sitting under the previous generator the
 whole time.
@@ -368,8 +369,7 @@ in [#193851](https://github.com/pytorch/pytorch/pull/193851), which was closed
 without merging. The CI sweep no longer reproduces it on CPU with torch 2.16.0. It is the 46
 entries above, spread over `layout-invariance`, `size-invariance` and
 `numpy-semantics` because all three axes can see it. MLX has the same bug from the
-same cause in its own scalar path, above; it was invisible to this tool in both
-libraries until the operand pairing was fixed.
+same cause in its own scalar path, above.
 
 Writing the test for that fix turned up the last two entries, and they are the
 more interesting pair, because the oracle is what is wrong. **NumPy's `minimum`
@@ -386,11 +386,8 @@ dtypes where NumPy can be trusted here, and the rest get an entry pointing at
 NumPy. Getting that split wrong is how a tool starts filing an oracle's bug
 against the library under test.
 
-That split is **probed at import rather than written down**, and it is worth
-saying why, because this project got it wrong first. It was a hardcoded
-`("float32", "float64", "bfloat16")`, which passes on Apple Silicon and fails on
-x86 Linux. CI caught it on the first run. A cross-platform differential tester
-that hardcodes one platform's answer is the same mistake it exists to find.
+That split is **probed at import rather than written down**, because it differs
+between Apple Silicon and x86 Linux.
 
 **`fmod` and `remainder` return NaN where the scalar path returns the right
 answer.** `Sleef_fmod` is documented as undefined once `abs(a / b)` reaches
