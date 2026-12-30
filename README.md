@@ -90,8 +90,8 @@ budget against NumPy's own transcendentals in every precision: if a budget flags
 NumPy, it is the budget that is wrong.
 
 `tests/test_checks.py` applies the same rule to the checks. `divmod-identity`
-originally demanded that `q*b + r` equal `a` exactly, which NumPy fails on 54 of
-400 float32 pairs, because the floored remainder is `fmod(a, b) + b` and that
+allows a small error in `q*b + r`, since NumPy itself is not exact on 54 of 400
+float32 pairs: the floored remainder is `fmod(a, b) + b` and that
 addition rounds. Forming `q*b + r` can also cancel almost everything, so the
 tolerance is measured at the scale of `q*b` rather than of `a`. Integers are
 still judged exactly, reconstructed with the dtype's own wraparound so that
