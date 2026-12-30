@@ -152,10 +152,12 @@ def check_size_invariance(be, op, values, dtype_name, mdtype=None, *, values_b=N
         if size >= n:
             continue
         try:
-            pieces = [
-                _to_numpy(be, _apply(be, op, *(a[i : i + size] for a in arrs)))
-                for i in range(0, n, size)
-            ]
+            # Every piece is its own op call at its own length, but they are
+            # evaluated together. A lazy backend pays a round trip per
+            # evaluation, and one per piece is most of the sweep's run time.
+            pieces = be.read_all(
+                [op.fn(*(a[i : i + size] for a in arrs)) for i in range(0, n, size)]
+            )
         except Exception:
             continue
         out = np.concatenate([np.asarray(p).reshape(-1) for p in pieces])[:n]

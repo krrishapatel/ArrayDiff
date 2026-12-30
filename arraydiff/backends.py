@@ -43,6 +43,16 @@ class Backend:
     devices: tuple[str, ...] = ()
     to_device: Callable | None = None  # (native array, device name) -> array
 
+    # Native arrays -> list of np.ndarray, for a backend that can evaluate many
+    # at once. None reads them one by one.
+    to_numpy_all: Callable | None = None
+
+    def read_all(self, arrays) -> list:
+        if self.to_numpy_all is not None:
+            return self.to_numpy_all(arrays)
+        self.evaluate(*arrays)
+        return [self.to_numpy(a) for a in arrays]
+
     def dtype(self, name):
         return self.dtypes.get(name)
 
@@ -93,11 +103,18 @@ def mlx_backend(mx) -> Backend:
             a = a.astype(mx.float32)
         return np.asarray(a)
 
+    def to_numpy_all(arrays):
+        # Widening is lazy too, so queue it before the one evaluation.
+        arrays = [a.astype(mx.float32) if a.dtype == mx.bfloat16 else a for a in arrays]
+        mx.eval(arrays)
+        return [np.asarray(a) for a in arrays]
+
     return Backend(
         name="mlx",
         dtypes=dtypes,
         array=lambda v, dtype=None: mx.array(v, dtype=dtype),
         to_numpy=to_numpy,
+        to_numpy_all=to_numpy_all,
         broadcast_to=mx.broadcast_to,
         ops=build_ops(mx),
         divmod=mx.divmod,
