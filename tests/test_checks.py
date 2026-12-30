@@ -16,7 +16,12 @@ import pytest
 from dataclasses import replace
 
 from arraydiff.backends import numpy_backend
-from arraydiff.checks import check_device_invariance, check_divmod_identity
+from arraydiff import checks
+from arraydiff.checks import (
+    check_device_invariance,
+    check_divmod_identity,
+    check_size_invariance,
+)
 from arraydiff.ops import Op
 
 FLOATS = [("float16", np.float16), ("float32", np.float32), ("float64", np.float64)]
@@ -273,3 +278,35 @@ class TestAgainstNumpyItself:
                     f"{where} differs by {gap.max()} ULP between layouts, "
                     f"over the {MAX_LAYOUT_ULP} the exemption allows"
                 )
+
+
+class TestLongInputs:
+    """A long input is checked in groups, and a length that fails is reported."""
+
+    def _backend(self, limit):
+        """NumPy, refusing to evaluate more than `limit` arrays at once."""
+
+        def read(arrays):
+            if len(arrays) > limit:
+                raise RuntimeError("too many buffers")
+            return [np.asarray(a) for a in arrays]
+
+        return replace(numpy_backend(), to_numpy_all=read)
+
+    def test_groups_cover_every_value(self, monkeypatch):
+        monkeypatch.setattr(checks, "PIECES", 10)
+        values = np.linspace(-3, 3, 101, dtype=np.float32)
+        # Wrong only on the last value, and only in short arrays.
+        op = Op("f", 1, lambda a: np.where((a == 3) & (a.size < 101), 0, a), None)
+        got, err = check_size_invariance(self._backend(10), op, values, "float32")
+        assert err is None
+        assert len(got) == 3
+        assert all("1/101" in f.detail for f in got)
+
+    def test_a_length_that_cannot_run_is_reported(self):
+        values = np.linspace(-3, 3, 101, dtype=np.float32)
+        op = Op("f", 1, lambda a: a, None)
+        got, err = check_size_invariance(self._backend(50), op, values, "float32")
+        assert got == []
+        assert "length 1" in err and "too many buffers" in err
+        assert "length 3" not in err

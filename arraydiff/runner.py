@@ -58,6 +58,7 @@ def run(be, *, seed=0, only=None, n_random=256, verbose=False):
     ops = be.ops
     findings: list[Finding] = []
     skipped: list[str] = []
+    incomplete: list[str] = []
 
     for dname, mdtype, ndtype in float_dtypes(be):
         # bfloat16 has no NumPy equivalent, so generate in float32 and cast.
@@ -103,6 +104,8 @@ def run(be, *, seed=0, only=None, n_random=256, verbose=False):
                 be, op, vals, dname, mdtype, values_b=vals_b
             )
             findings += got
+            if err:
+                incomplete.append(f"{name}/{dname}: {err[:120]}")
 
             # 1c. device invariance (no oracle needed either)
             got, err = check_device_invariance(
@@ -157,9 +160,12 @@ def run(be, *, seed=0, only=None, n_random=256, verbose=False):
                 b = _nonzero_int(
                     np.concatenate([pair_b, np.roll(base, 3)]), ndtype
                 )
-            findings += check_size_invariance(
+            got, err = check_size_invariance(
                 be, op, a, dname, mdtype, values_b=b
-            )[0]
+            )
+            findings += got
+            if err:
+                incomplete.append(f"{name}/{dname}: {err[:120]}")
             findings += check_device_invariance(
                 be, op, a, dname, mdtype, values_b=b
             )[0]
@@ -174,6 +180,11 @@ def run(be, *, seed=0, only=None, n_random=256, verbose=False):
 
     if verbose and skipped:
         print(f"skipped {len(skipped)} op/dtype pairs (unsupported)")
+    # Printed without -v: a check that did not run must not look like a pass.
+    if incomplete:
+        print(f"size-invariance did not finish for {len(incomplete)} op/dtype pairs")
+        for line in incomplete:
+            print(f"  {line}")
     return findings
 
 

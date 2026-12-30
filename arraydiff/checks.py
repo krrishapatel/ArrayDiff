@@ -122,6 +122,10 @@ def check_layout_invariance(
 # 3 and 7 sit just under the common 4-wide float64 and 8-wide float32 registers.
 SIZES = (1, 3, 7)
 
+# Pieces evaluated together. MLX stops at 499,000 live Metal buffers, and every
+# piece needs a few, so a long input has to be read in groups.
+PIECES = 50_000
+
 
 def check_size_invariance(be, op, values, dtype_name, mdtype=None, *, values_b=None):
     """The same values in a shorter array must give the same results.
@@ -136,8 +140,11 @@ def check_size_invariance(be, op, values, dtype_name, mdtype=None, *, values_b=N
     Each length is exercised by running the op over consecutive chunks of that
     length and stitching the results back together, so every value is covered at
     every length instead of only the ones that land in the first few slots.
+
+    The second return value says which lengths could not be run, if any.
     """
     findings = []
+    failed = []
     ref_arr, _ = LAYOUTS["contiguous"](be, values, mdtype)
     arrs = [ref_arr]
     if values_b is not None:
@@ -155,12 +162,26 @@ def check_size_invariance(be, op, values, dtype_name, mdtype=None, *, values_b=N
             # Every piece is its own op call at its own length, but they are
             # evaluated together. A lazy backend pays a round trip per
             # evaluation, and one per piece is most of the sweep's run time.
-            pieces = be.read_all(
-                [op.fn(*(a[i : i + size] for a in arrs)) for i in range(0, n, size)]
-            )
-        except Exception:
+            starts = range(0, n, size)
+            groups = []
+            for j in range(0, len(starts), PIECES):
+                pieces = be.read_all(
+                    [
+                        op.fn(*(a[i : i + size] for a in arrs))
+                        for i in starts[j : j + PIECES]
+                    ]
+                )
+                # Joining copies, which lets go of the library's buffers.
+                groups.append(
+                    np.concatenate([np.asarray(p).reshape(-1) for p in pieces])
+                )
+                del pieces
+        except Exception as exc:
+            # The full length ran, so this is not an unsupported op. Saying
+            # nothing would read as a pass.
+            failed.append(f"length {size}: {exc}")
             continue
-        out = np.concatenate([np.asarray(p).reshape(-1) for p in pieces])[:n]
+        out = np.concatenate(groups)[:n]
         flat_ref = ref_out.reshape(-1)[:n]
         if bitwise_equal(out, flat_ref):
             continue
@@ -181,7 +202,7 @@ def check_size_invariance(be, op, values, dtype_name, mdtype=None, *, values_b=N
                 want=f"length {n}={flat_ref[bad]!r}",
             )
         )
-    return findings, None
+    return findings, "; ".join(failed) or None
 
 
 def check_device_invariance(be, op, values, dtype_name, mdtype=None, *, values_b=None):
